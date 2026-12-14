@@ -187,8 +187,20 @@ final class AppState: ObservableObject, PhotoProvider {
 
     func revealCurrentPhoto() {
         guard let id = renderer?.currentPhotoID, let item = library.item(id) else { return }
-        if item.isAsset {
-            NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Photos.app"))
+        if let assetID = item.assetID {
+            // Photos has no URL for one photo, but its AppleScript `spotlight` command selects a media item by
+            // its local identifier. If that fails (Automation permission declined), just bring Photos up.
+            let safeID = assetID.replacingOccurrences(of: "\"", with: "")
+            let source = "tell application \"Photos\"\nactivate\nspotlight media item id \"\(safeID)\"\nend tell"
+            DispatchQueue.global(qos: .userInitiated).async {
+                var error: NSDictionary?
+                NSAppleScript(source: source)?.executeAndReturnError(&error)
+                if error != nil {
+                    DispatchQueue.main.async {
+                        NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Photos.app"))
+                    }
+                }
+            }
         } else if let url = library.resolveURL(for: id) {
             NSWorkspace.shared.activateFileViewerSelecting([url])
         }
