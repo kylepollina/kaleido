@@ -58,6 +58,12 @@ struct HomeView: View {
     @State private var editing = CommandLine.arguments.contains("--edit-scene")
     /// A click on the scene fades every control away; another click (or Escape) brings them back.
     @State private var controlsHidden = CommandLine.arguments.contains("--hide-controls")
+    /// In full screen the controls (and the pointer) also fade on their own after a few still seconds; any mouse
+    /// movement, click, scroll or key brings them back. Kept apart from `controlsHidden`, which a click sets.
+    @State private var autoHidden = false
+    @State private var fullScreen = false
+    @State private var idleTimer = IdleTimer()
+    private var hidden: Bool { controlsHidden || autoHidden }
     /// The Photos tab filling the window.
     @State private var photosExpanded = CommandLine.arguments.contains("--expand-photos")
     /// The photo grid fades out while the panel changes size (re-flowing it every frame looked jittery).
@@ -84,8 +90,28 @@ struct HomeView: View {
     /// A plain click on the scene (dragging still moves the photo): the first one closes any open panel, otherwise
     /// it hides or brings back the controls.
     private func sceneClicked() {
+        if Date().timeIntervalSince(idleTimer.wokeByClickAt) < 1 { return }
         if editing || panel != nil { closePanels() }
         else { withAnimation(Self.panelAnimation) { controlsHidden.toggle() } }
+    }
+
+    /// The pointer moved (or a click, scroll or key): bring the controls back and count down again.
+    private func userActive(_ type: NSEvent.EventType) {
+        if autoHidden {
+            // A click that only wakes the controls shouldn't also count as a click on the scene (which hides them).
+            if type == .leftMouseDown { idleTimer.wokeByClickAt = Date() }
+            withAnimation(.easeOut(duration: 0.25)) { autoHidden = false }
+        }
+        restartIdleCountdown()
+    }
+
+    private func restartIdleCountdown() {
+        idleTimer.countdown(seconds: 3) {
+            // Never while a panel or Edit scene is open: those are being read or used.
+            guard fullScreen, panel == nil, !editing else { return }
+            withAnimation(.easeInOut(duration: 0.8)) { autoHidden = true }
+            NSCursor.setHiddenUntilMouseMoves(true)
+        }
     }
 
     var body: some View {
@@ -125,13 +151,13 @@ struct HomeView: View {
                 .frame(width: geo.size.width, height: geo.size.height)   // never wider than the window
             }
             .padding(12)
-            .opacity(controlsHidden ? 0 : 1)
-            .allowsHitTesting(!controlsHidden)
+            .opacity(hidden ? 0 : 1)
+            .allowsHitTesting(!hidden)
         }
         .background {
             // Escape: controls back if hidden, otherwise close the open panels.
             Button("Close") {
-                if controlsHidden { withAnimation(Self.panelAnimation) { controlsHidden = false } } else { closePanels() }
+                if hidden { withAnimation(Self.panelAnimation) { controlsHidden = false; autoHidden = false } } else { closePanels() }
             }
             .keyboardShortcut(.cancelAction)
             .hidden()
@@ -152,11 +178,22 @@ struct HomeView: View {
             }
             .sharedBackgroundVisibility(.hidden)
         }
-        .toolbar(controlsHidden ? .hidden : .visible, for: .windowToolbar)
+        .toolbar(hidden ? .hidden : .visible, for: .windowToolbar)
         .onChange(of: panel) { _, p in if let p { app.sidebar.section = p } }
         // Expanded Photos takes the whole window, so Edit scene opening shrinks it back (and vice versa).
         .onChange(of: editing) { _, on in if on, photosExpanded { setPhotosExpanded(false) } }
         .onChange(of: photosExpanded) { _, on in if on, editing { withAnimation(Self.panelAnimation) { editing = false } } }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)) { note in
+            (note.object as? NSWindow)?.acceptsMouseMovedEvents = true
+            fullScreen = true
+            idleTimer.start { userActive($0) }
+            restartIdleCountdown()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { _ in
+            fullScreen = false
+            idleTimer.stop()
+            withAnimation(Self.panelAnimation) { autoHidden = false }
+        }
     }
 
     private var picture: some View {
@@ -936,4 +973,35 @@ private struct WidthCap: Layout {
 
 private extension View {
     func widthCap(_ max: CGFloat) -> some View { WidthCap(max: max) { self } }
+}
+
+/// Watches this app's input events while in full screen and runs a countdown that restarts with each one.
+@MainActor final class IdleTimer {
+    private var monitor: Any?
+    private var work: DispatchWorkItem?
+    var wokeByClickAt = Date.distantPast
+
+    func start(onActivity: @escaping @MainActor (NSEvent.EventType) -> Void) {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.mouseMoved, .leftMouseDown, .rightMouseDown, .leftMouseDragged, .scrollWheel, .keyDown]
+        ) { event in
+            onActivity(event.type)
+            return event
+        }
+    }
+
+    func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        work?.cancel()
+        work = nil
+    }
+
+    func countdown(seconds: Double, then action: @escaping @MainActor () -> Void) {
+        work?.cancel()
+        let item = DispatchWorkItem { MainActor.assumeIsolated { action() } }
+        work = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: item)
+    }
 }
