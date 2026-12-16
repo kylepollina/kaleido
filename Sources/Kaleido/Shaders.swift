@@ -28,7 +28,7 @@ enum Shaders {
         int hasB;
         int segmentsB;       // the incoming photo (B) can arrive with a different look
         int modeB;
-        int original;        // 1 = show the photo itself, uncut (the preview's "Original" tab)
+        int original;        // 1 = show the photo itself, filling the window (the preview's "Original" tab)
         int segmentsMorph;   // the mirror count being faded towards
         int outlines;        // 1 = draw the pattern's mirror and tile lines in red (editor previews)
     };
@@ -296,7 +296,7 @@ enum Shaders {
 
     // The photo as it is: fitted inside the view, upright, black around it.
     float3 samplePlain(texture2d<float> tex, sampler smp, float2 p, float aspect, float viewAspect) {
-        float s = min(viewAspect / aspect, 1.0);          // photo height on screen, in screen heights
+        float s = max(viewAspect / aspect, 1.0);          // photo height on screen, in screen heights (fills, cropping the overflow)
         float2 q = p / s;                                  // photo space: height 1, width aspect
         if (abs(q.x) > 0.5 * aspect || abs(q.y) > 0.5) return float3(0.0);
         float2 uv = float2(q.x / aspect + 0.5, 0.5 - q.y);

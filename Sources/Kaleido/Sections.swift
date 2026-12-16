@@ -177,11 +177,12 @@ struct HomeView: View {
         if showOriginal {
             // The same glass capsule as the mini-player, in its place.
             HStack(spacing: 4) {
-                originalButton("Remove from selected photos", icon: "minus.circle") { app.removeCurrentFromRotation() }
-                    .tip("Take this photo out of the rotation and move on to the next one")
-                playerDivider
+                // Remove sits on the right, away from where the mini-player's Next button is on the Kaleidoscope tab.
                 originalButton("Show in library", icon: "photo") { app.revealCurrentPhoto() }
                     .tip("Open it in Finder, or in Photos for photos from your Photos library")
+                playerDivider
+                originalButton("Remove from selected photos", icon: "minus.circle") { app.removeCurrentFromRotation() }
+                    .tip("Take this photo out of the rotation and move on to the next one")
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
