@@ -26,6 +26,9 @@ struct ContentView: View {
             // No "Kaleido" header: the title and its bar go, and the scene runs up under where they were.
             .toolbar(removing: .title)
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+            // Full screen draws the toolbar as its own solid strip above the scene; keep it tucked away with the
+            // menu bar (it slides down when the pointer reaches the top) so the kaleidoscope fills the screen.
+            .windowToolbarFullScreenVisibility(.onHover)
             .onAppear {
                 // The action stays valid after this window closes, so the app delegate can reopen it.
                 let open = openWindow
